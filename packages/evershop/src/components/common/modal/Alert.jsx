@@ -1,12 +1,17 @@
-import Button from '@components/common/Button';
-import { produce } from 'immer';
+import { Button } from '@components/common/ui/Button.js';
+import { useAsyncAction } from '@components/common/ui/hooks/useAsyncAction.js';
 import PropTypes from 'prop-types';
 import React, { useReducer } from 'react';
 import ReactDOM from 'react-dom';
-import { assign } from '../../../lib/util/assign.js';
 
 import './Alert.scss';
-import { Card } from '@components/admin/Card';
+import { Card } from '@components/common/ui/Card';
+import {
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle
+} from '@components/common/ui/Card.js';
 
 const AlertContext = React.createContext();
 export const useAlertContext = () => React.useContext(AlertContext);
@@ -24,20 +29,88 @@ function reducer(state, action) {
   }
 }
 
-const alertReducer = produce((draff, action) => {
+const isPlainObject = (value) =>
+  value !== null &&
+  typeof value === 'object' &&
+  !React.isValidElement(value) &&
+  (Object.getPrototypeOf(value) === Object.prototype ||
+    Object.getPrototypeOf(value) === null);
+
+/**
+ * Merges `data` into `target` the way `assign` (lib/util/assign) did for the
+ * `update` action, without touching either: arrays are joined, plain objects
+ * are merged key by key into new objects, anything else (a React element, a
+ * class instance such as a react-hook-form `form`) replaces the old value.
+ */
+function merge(target, data) {
+  const result = { ...target };
+  Object.keys(data).forEach((key) => {
+    const current = target[key];
+    const next = data[key];
+    if (Array.isArray(current) && Array.isArray(next)) {
+      result[key] = current.concat(next);
+    } else if (isPlainObject(current) && isPlainObject(next)) {
+      result[key] = merge(current, next);
+    } else {
+      result[key] = next;
+    }
+  });
+  return result;
+}
+
+/**
+ * What the dialog shows. It is its callers': React elements, click handlers
+ * and whatever those elements hold, such as RefundButton's react-hook-form
+ * `form`, which react-hook-form keeps changing. The alert keeps references and
+ * never freezes, copies deeply or changes them.
+ *
+ * It used to run them through immer, which freezes what it stores. React's
+ * development build freezes elements itself, and immer stops at a frozen
+ * object; the production build does not, so immer froze the form through the
+ * element's props and opening the Refund dialog (and the attribute group
+ * dialog, 2.4 issue list #41) threw "object is not extensible": a blank page.
+ * Contract: components/common/modal/tests/unit/alert.test.tsx.
+ */
+function alertReducer(state, action) {
   switch (action.type) {
     case 'open':
-      draff = { ...action.payload };
-      return draff;
+      return { ...action.payload };
     case 'remove':
       return {};
     case 'update':
-      assign(draff, action.payload);
-      return draff;
+      return merge(state, action.payload);
     default:
       throw new Error();
   }
-});
+}
+
+/**
+ * A footer button of the alert. When its `onAction` returns a promise (a
+ * bulk delete, a status change), it shows a spinner until the promise
+ * settles, and keeps it while the page reloads after a success. The caller's
+ * `isLoading` still works for callers that manage it through `dispatchAlert`.
+ */
+function AlertActionButton({ action }) {
+  const [run, running] = useAsyncAction((event) => action.onAction?.(event));
+  return (
+    <Button
+      onClick={run}
+      variant={action.variant}
+      isLoading={action.isLoading || running}
+    >
+      {action.title}
+    </Button>
+  );
+}
+
+AlertActionButton.propTypes = {
+  action: PropTypes.shape({
+    title: PropTypes.node,
+    onAction: PropTypes.func,
+    variant: PropTypes.string,
+    isLoading: PropTypes.bool
+  }).isRequired
+};
 
 function Alert({ children }) {
   const [alert, dispatchAlert] = useReducer(alertReducer, {});
@@ -92,38 +165,25 @@ function Alert({ children }) {
               role="dialog"
             >
               <div className="modal">
-                <button
-                  type="button"
-                  className="modal-close-button text-icon"
-                  onClick={() => dispatch({ type: 'closing' })}
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="2rem"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                </button>
-                <Card title={alert.heading}>
-                  <Card.Session>{alert.content}</Card.Session>
+                <Card>
+                  {alert.heading && (
+                    <CardHeader>
+                      <CardTitle>{alert.heading}</CardTitle>
+                    </CardHeader>
+                  )}
+                  <CardContent>{alert.content}</CardContent>
                   {(alert.primaryAction !== undefined ||
                     alert.secondaryAction !== undefined) && (
-                    <Card.Session>
-                      <div className="flex justify-end space-x-2">
+                    <CardFooter>
+                      <div className="flex justify-end space-x-2 w-full">
                         {alert.primaryAction && (
-                          <Button {...alert.primaryAction} />
+                          <AlertActionButton action={alert.primaryAction} />
                         )}
                         {alert.secondaryAction && (
-                          <Button {...alert.secondaryAction} />
+                          <AlertActionButton action={alert.secondaryAction} />
                         )}
                       </div>
-                    </Card.Session>
+                    </CardFooter>
                   )}
                 </Card>
               </div>

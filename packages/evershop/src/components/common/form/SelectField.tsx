@@ -1,13 +1,28 @@
+import { Tooltip } from '@components/common/form/Tooltip.js';
+import { getNestedError } from '@components/common/form/utils/getNestedError.js';
+import { useScopedFieldName } from '@components/common/page-builder/WidgetSettingsScope.js';
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel
+} from '@components/common/ui/Field.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@components/common/ui/Select.js';
+import { _ } from '@evershop/evershop/lib/locale/translate/_';
 import React from 'react';
 import {
   useFormContext,
   RegisterOptions,
   FieldPath,
-  FieldValues
+  FieldValues,
+  Controller
 } from 'react-hook-form';
-import { _ } from '../../../lib/locale/translate/_.js';
-import { Tooltip } from './Tooltip.js';
-import { getNestedError } from './utils/getNestedError.js';
 
 interface SelectOption {
   value: string | number;
@@ -15,18 +30,23 @@ interface SelectOption {
   disabled?: boolean;
 }
 
-interface SelectFieldProps<T extends FieldValues = FieldValues>
-  extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'name'> {
+interface SelectFieldProps<T extends FieldValues = FieldValues> {
   name: FieldPath<T>;
   label?: string;
   error?: string;
   helperText?: string;
+  /** Shown under the select, and read with it by screen readers */
+  description?: React.ReactNode;
   required?: boolean;
   validation?: RegisterOptions<T>;
   options: SelectOption[];
-  multiple?: boolean;
   placeholder?: string;
   wrapperClassName?: string;
+  className?: string;
+  disabled?: boolean;
+  defaultValue?: string | number;
+  id?: string;
+  onChange?: (value: string | number) => void;
 }
 
 export function SelectField<T extends FieldValues = FieldValues>({
@@ -34,23 +54,33 @@ export function SelectField<T extends FieldValues = FieldValues>({
   label,
   error,
   helperText,
+  description,
   required,
   validation,
   options,
   placeholder,
-  wrapperClassName = 'form-field',
+  wrapperClassName,
   className,
   defaultValue,
-  multiple = false,
-  ...props
+  disabled,
+  id,
+  onChange: onChangeCallback
 }: SelectFieldProps<T>) {
   const {
-    register,
+    control,
     formState: { errors }
   } = useFormContext<T>();
+  const resolvedName = useScopedFieldName(name) as FieldPath<T>;
 
-  const fieldError = getNestedError(name, errors, error);
-  const fieldId = `field-${name}`;
+  const fieldError = getNestedError(resolvedName, errors, error);
+  const fieldId = id || `field-${resolvedName}`;
+  const describedBy =
+    [
+      description ? `${fieldId}-description` : '',
+      fieldError !== undefined ? `${fieldId}-error` : ''
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined;
 
   const hasDefaultValue =
     defaultValue !== undefined && defaultValue !== null && defaultValue !== '';
@@ -79,52 +109,74 @@ export function SelectField<T extends FieldValues = FieldValues>({
   };
 
   return (
-    <div className={`${wrapperClassName} ${fieldError ? 'error' : ''}`}>
+    <Field
+      data-invalid={fieldError ? 'true' : 'false'}
+      className={wrapperClassName}
+    >
       {label && (
-        <label htmlFor={fieldId}>
-          {label}
-          {required && <span className="required-indicator">*</span>}
-          {helperText && <Tooltip content={helperText} position="top" />}
-        </label>
+        <FieldLabel htmlFor={fieldId}>
+          <>
+            {label}
+            {required && <span className="text-destructive">*</span>}
+            {helperText && <Tooltip content={helperText} position="top" />}
+          </>
+        </FieldLabel>
       )}
-
-      <select
-        id={fieldId}
-        {...register(name, validationRules)}
-        className={className}
-        defaultValue={hasDefaultValue ? defaultValue : multiple ? [] : ''}
-        aria-invalid={fieldError !== undefined ? 'true' : 'false'}
-        aria-describedby={
-          fieldError !== undefined
-            ? `${fieldId}-error`
-            : helperText
-            ? `${fieldId}-helper`
-            : undefined
-        }
-        multiple={multiple}
-        {...props}
-      >
-        {placeholder && (
-          <option value="" disabled>
-            {placeholder}
-          </option>
-        )}
-        {options.map((option) => (
-          <option
-            key={option.value}
-            value={option.value}
-            disabled={option.disabled}
+      <Controller
+        name={resolvedName}
+        control={control}
+        rules={validationRules}
+        defaultValue={hasDefaultValue ? defaultValue : ('' as any)}
+        render={({ field }) => (
+          <Select
+            value={options.find((o) => o.value === field.value) ?? null}
+            onValueChange={(value) => {
+              const newValue = value?.value === '' ? '' : value?.value;
+              field.onChange(newValue);
+              if (onChangeCallback && value !== null) {
+                onChangeCallback(value.value);
+              }
+            }}
+            disabled={disabled}
           >
-            {option.label}
-          </option>
-        ))}
-      </select>
-
-      {fieldError && (
-        <p id={`${fieldId}-error`} className="field-error">
-          {fieldError}
-        </p>
+            <SelectTrigger
+              id={fieldId}
+              className={className}
+              aria-invalid={fieldError !== undefined ? 'true' : 'false'}
+              aria-describedby={describedBy}
+            >
+              <SelectValue>
+                {options.find((o) => String(o.value) === String(field.value))
+                  ?.label || placeholder}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {placeholder && (
+                <SelectItem value="" disabled>
+                  {placeholder}
+                </SelectItem>
+              )}
+              {options.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option}
+                  disabled={option.disabled}
+                >
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      />
+      {description && (
+        <FieldDescription id={`${fieldId}-description`}>
+          {description}
+        </FieldDescription>
       )}
-    </div>
+      {fieldError && (
+        <FieldError id={`${fieldId}-error`}>{fieldError}</FieldError>
+      )}
+    </Field>
   );
 }

@@ -1,27 +1,29 @@
 import { select } from '@evershop/postgres-query-builder';
+import { translate } from '../../../../lib/locale/translate/translate.js';
 import { pool } from '../../../../lib/postgres/connection.js';
 import {
-  INVALID_PAYLOAD,
   INTERNAL_SERVER_ERROR,
+  INVALID_PAYLOAD,
+  NOT_FOUND,
   OK
 } from '../../../../lib/util/httpStatus.js';
 import { setContextValue } from '../../../graphql/services/contextHelper.js';
-import { getCartByUUID } from '../../services/getCartByUUID.js';
+import { findCartByUUID } from '../../services/getCartByUUID.js';
 import { saveCart } from '../../services/saveCart.js';
 
 export default async (request, response, next) => {
   try {
     const cartId = request.params.cart_id;
     const { sku, qty } = request.body;
-    const cart = await getCartByUUID(cartId); // Cart object
+    const cart = await findCartByUUID(cartId); // Cart object
 
-    // If the cart is not found, respond with 400
+    // If the cart is not found, respond with 404
     if (!cart) {
-      response.status(INVALID_PAYLOAD);
+      response.status(NOT_FOUND);
       response.json({
         error: {
-          status: INVALID_PAYLOAD,
-          message: 'Invalid cart id'
+          status: NOT_FOUND,
+          message: translate('Invalid cart id')
         }
       });
       return;
@@ -39,7 +41,7 @@ export default async (request, response, next) => {
       response.json({
         error: {
           status: INVALID_PAYLOAD,
-          message: 'Product not found'
+          message: translate('Product not found')
         }
       });
       return;
@@ -48,8 +50,6 @@ export default async (request, response, next) => {
     // If everything is fine, add the product to the cart
     const item = await cart.addItem(product.product_id, parseInt(qty, 10));
     await saveCart(cart);
-    // Set the new cart id to the context, so next middleware can use it
-    setContextValue(request, 'cartId', cart.getData('uuid'));
     response.status(OK);
     response.$body = {
       data: {

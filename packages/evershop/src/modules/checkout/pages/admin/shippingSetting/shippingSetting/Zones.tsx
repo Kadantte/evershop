@@ -1,125 +1,153 @@
 import Spinner from '@components/admin/Spinner.jsx';
-import { Modal } from '@components/common/modal/Modal.js';
-import { useModal } from '@components/common/modal/useModal.js';
+import { Button } from '@components/common/ui/Button.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger
+} from '@components/common/ui/Dialog.js';
+import { _ } from '@evershop/evershop/lib/locale/translate/_';
 import React from 'react';
 import { useQuery } from 'urql';
-import { Zone } from './Zone.js';
+import { SellToCountriesCard } from './SellToCountries.js';
+import { Zone, ShippingZone, ZoneWarning } from './Zone.js';
 import { ZoneForm } from './ZoneForm.js';
-
-export interface ShippingCountry {
-  label: string;
-  value: string;
-  provinces: Array<{
-    label: string;
-    value: string;
-  }>;
-}
 
 const ZonesQuery = `
   query Zones {
     shippingZones {
       uuid
       name
-      country {
+      countries {
         name
         code
       }
-      provinces {
+      regions {
+        country
+        level
+        key
         name
-        code
+        retired
+        mergedInto {
+          key
+          name
+        }
       }
-      methods {
-        methodId
+      providers {
+        shippingZoneProviderId
         uuid
-        name
-        cost {
-          text
-          value
-        }
-        priceBasedCost {
-          minPrice {
-            value
-            text
-          }
-          cost {
-            value
-            text
-          }
-        }
-        weightBasedCost {
-          minWeight {
-            value
-            text
-          }
-          cost {
-            value
-            text
-          }
-        }
         isEnabled
-        conditionType
-        calculateApi
-        max
-        min
-        updateApi
-        deleteApi
+        sortOrder
+        config
+        provider {
+          code
+          name
+          description
+          zoneConfigFields
+        }
       }
       updateApi
       deleteApi
-      addMethodApi
+    }
+    createShippingZoneApi: url(routeId: "createShippingZone")
+    saveSettingApi: url(routeId: "saveSetting")
+    setting {
+      addressSellToCountries
+    }
+    allCountries: countries(scope: ALL) {
+      code
+      name
+    }
+    addressConfigWarnings {
+      kind
+      source
+      sourceId
+      country
+      key
+      keyName
+    }
+    shippingCountries: countries(scope: SHIPPING) {
+      code
     }
   }
 `;
 
 export function Zones({
-  createShippingZoneApi
+  createShippingZoneApi: createShippingZoneApiProp
 }: {
-  createShippingZoneApi: string;
+  createShippingZoneApi?: string;
 }) {
-  const modal = useModal();
+  const [dialogOpen, setDialogOpen] = React.useState(false);
   const [{ data, fetching, error }, reexecuteQuery] = useQuery({
     query: ZonesQuery,
     requestPolicy: 'network-only'
   });
 
-  if (fetching) return <Spinner />;
-  if (error) return <div>Error loading zones</div>;
+  if (fetching) return <Spinner width={'2rem'} height={'2rem'} />;
+  if (error)
+    return <div className="text-destructive">{_('Error loading zones')}</div>;
+  if (!data || !data.shippingZones)
+    return <div>{_('No zones found')}</div>;
 
-  if (!data || !data.shippingZones) return <div>No zones found</div>;
-  const reload = () => {
-    reexecuteQuery({ requestPolicy: 'network-only' });
-  };
+  const reload = () => reexecuteQuery({ requestPolicy: 'network-only' });
+  const createShippingZoneApi =
+    createShippingZoneApiProp ?? data.createShippingZoneApi;
+
+  const warnings: ZoneWarning[] = data.addressConfigWarnings ?? [];
+  // Spec § 3.13: when no zone country is in the sell-to list, checkout cannot
+  // complete for anyone — say so store-wide, name both sides.
+  const strandedStore =
+    data.shippingZones.length > 0 &&
+    (data.shippingCountries ?? []).length === 0;
+
+  const sellTo = data.setting?.addressSellToCountries;
+
   return (
     <>
-      {data.shippingZones.map((zone) => (
-        <Zone zone={zone} reload={reload} key={zone.uuid} />
-      ))}
-      <div className="flex justify-end p-5">
-        <a
-          href="#"
-          className="text-interactive button primary"
-          onClick={(e) => {
-            e.preventDefault();
-            modal.open();
-          }}
-        >
-          Create New Zone
-        </a>
-      </div>
-      <Modal
-        title="Create New Shipping Zone"
-        onClose={modal.close}
-        isOpen={modal.isOpen}
-      >
-        <ZoneForm
-          formMethod="POST"
-          saveZoneApi={createShippingZoneApi}
-          onSuccess={() => {
-            modal.close();
-          }}
+      {/* Spec § 3.13: the sell-to list sits above the zones it interacts with. */}
+      <SellToCountriesCard
+        zones={data.shippingZones}
+        countries={data.allCountries ?? []}
+        sellTo={Array.isArray(sellTo) ? sellTo : 'all'}
+        saveSettingApi={data.saveSettingApi}
+        onSaved={reload}
+      />
+      {strandedStore && (
+        <div className="mx-5 mb-3 rounded border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {_(
+            'Checkout cannot complete: none of your shipping zones covers a country you sell to.'
+          )}
+        </div>
+      )}
+      {data.shippingZones.map((zone: ShippingZone) => (
+        <Zone
+          zone={zone}
           reload={reload}
+          key={zone.uuid}
+          warnings={warnings.filter((w) => w.sourceId === zone.uuid)}
         />
-      </Modal>
+      ))}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <div className="flex justify-end pr-5">
+          <DialogTrigger>
+            <Button>{_('Create New Zone')}</Button>
+          </DialogTrigger>
+        </div>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{_('Create New Zone')}</DialogTitle>
+          </DialogHeader>
+          <ZoneForm
+            formMethod="POST"
+            saveZoneApi={createShippingZoneApi}
+            onSuccess={() => {
+              setDialogOpen(false);
+            }}
+            reload={reload}
+          />
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

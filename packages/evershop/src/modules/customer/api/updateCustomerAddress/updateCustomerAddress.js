@@ -1,4 +1,5 @@
 import { select } from '@evershop/postgres-query-builder';
+import { translate } from '../../../../lib/locale/translate/translate.js';
 import { pool } from '../../../../lib/postgres/connection.js';
 import { buildUrl } from '../../../../lib/router/buildUrl.js';
 import {
@@ -6,6 +7,7 @@ import {
   INVALID_PAYLOAD,
   OK
 } from '../../../../lib/util/httpStatus.js';
+import { respondAddressValidationError } from '../../services/customer/address/addressValidationResponse.js';
 import updateCustomerAddress from '../../services/customer/address/updateCustomerAddress.js';
 
 export default async (request, response, next) => {
@@ -19,7 +21,7 @@ export default async (request, response, next) => {
       return response.json({
         error: {
           status: INVALID_PAYLOAD,
-          message: 'Invalid customer'
+          message: translate('Invalid customer')
         }
       });
     }
@@ -33,7 +35,7 @@ export default async (request, response, next) => {
       return response.json({
         error: {
           status: INVALID_PAYLOAD,
-          message: 'Invalid address'
+          message: translate('Invalid address')
         }
       });
     }
@@ -69,6 +71,9 @@ export default async (request, response, next) => {
     };
     return next();
   } catch (e) {
+    if (respondAddressValidationError(response, e)) {
+      return undefined;
+    }
     response.status(INTERNAL_SERVER_ERROR);
     return response.json({
       error: {

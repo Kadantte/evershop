@@ -1,17 +1,25 @@
-import config from 'config';
 import { request } from 'express';
-import type { EvershopRequest } from 'src/types/request.js';
-import { translate } from '../../lib/locale/translate/translate.js';
 import { defaultPaginationFilters } from '../../lib/util/defaultPaginationFilters.js';
 import { hookable } from '../../lib/util/hookable.js';
-import { merge } from '../../lib/util/merge.js';
 import { addProcessor } from '../../lib/util/registry.js';
-import loginCustomerWithEmail from '../../modules/customer/services/customer/loginCustomerWithEmail.js';
-import logoutCustomer from '../../modules/customer/services/customer/logoutCustomer.js';
-import { registerDefaultCustomerCollectionFilters } from '../../modules/customer/services/registerDefaultCustomerCollectionFilters.js';
-import { registerDefaultCustomerGroupCollectionFilters } from '../../modules/customer/services/registerDefaultCustomerGroupCollectionFilters.js';
+import type { EvershopRequest } from '../../types/request.js';
+import { normalizeAddressInput } from './services/customer/address/normalizeAddressInput.js';
+import loginCustomer from './services/customer/loginCustomer.js';
+import loginCustomerWithEmail from './services/customer/loginCustomerWithEmail.js';
+import logoutCustomer from './services/customer/logoutCustomer.js';
+import { registerDefaultCustomerCollectionFilters } from './services/registerDefaultCustomerCollectionFilters.js';
+import { registerDefaultCustomerGroupCollectionFilters } from './services/registerDefaultCustomerGroupCollectionFilters.js';
 
 export default () => {
+  // Address normalization seam (spec § 3.8): trim, E.164 telephone, recipient
+  // composition. Priority 0 so it runs before any extension processor and
+  // before `validateAddress`, which never mutates. `function` form is kept by
+  // the import: the registry invokes callback.call(context, value) and the
+  // seam reads `previous` / `type` from `this`.
+  addProcessor('customerAddressDataBeforeCreate', normalizeAddressInput, 0);
+  addProcessor('customerAddressDataBeforeUpdate', normalizeAddressInput, 0);
+  addProcessor('cartAddressDataBeforeSave', normalizeAddressInput, 0);
+
   addProcessor('cartFields', (fields: any[]) => {
     fields.push({
       key: 'customer_id',
@@ -76,12 +84,42 @@ export default () => {
     callback
   ) {
     await hookable(loginCustomerWithEmail.bind(this))(email, password);
-    this.session.save(callback);
+    if (this.session) {
+      this.session.save(callback);
+    }
   };
 
-  (request as EvershopRequest).logoutCustomer = function logout(callback) {
-    hookable(logoutCustomer.bind(this))();
-    this.session.save(callback);
+  /**
+   * Sign in a customer without a password, for an extension that has already
+   * confirmed who they are (a social login). Active accounts only; see
+   * services/customer/loginCustomer.ts. The callback runs after the session
+   * is saved, or at once when the request has no session (an API route).
+   */
+  (request as EvershopRequest).loginCustomer = async function login(
+    customerId,
+    callback
+  ) {
+    await hookable(loginCustomer.bind(this))(customerId);
+    if (this.session) {
+      this.session.save(callback);
+    } else {
+      callback?.(null);
+    }
+  };
+
+  (request as EvershopRequest).logoutCustomer = async function logout(callback) {
+    // Async since the sign-out also unlinks the customer's cart from the
+    // browser session (logoutCustomer.js). A throwing hook still reaches the
+    // callback, as it reached the callers' try/catch when this was sync.
+    try {
+      await hookable(logoutCustomer.bind(this))();
+    } catch (e) {
+      callback(e as Error);
+      return;
+    }
+    if (this.session) {
+      this.session.save(callback);
+    }
   };
 
   (request as EvershopRequest).isCustomerLoggedIn =

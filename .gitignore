@@ -3,7 +3,7 @@ node_modules
 dist
 !packages/create-evershop-app/sample/extensions/sample/dist
 !packages/create-evershop-app/sample/themes/sample/dist
-/extensions/*
+extensions
 !extensions/agegate
 !extensions/azure_file_storage
 !extensions/google_login
@@ -24,8 +24,31 @@ npm-debug.log
 coverage
 cypress
 .turbo
+# Playwright artefacts
+test-results
+playwright-report
+playwright/.cache
+/blob-report
 /config
 /packages/evershop/config
 .prettierignore
 .prettierrc
 mysqlToPostgres.js
+/docs
+extensions
+/specifications
+/wiki
+/design-kit
+/wiki
+/CLAUDE.md
+
+# Playwright MCP test artifacts
+.playwright-mcp/
+.impeccable
+PRODUCT.md
+/storefront
+stress-report-*
+jmeter.log
+stress_test.py
+theme-lab
+asset-library

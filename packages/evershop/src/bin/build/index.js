@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, rmSync } from 'fs';
 import path from 'path';
 import config from 'config';
+import { lockAddressRegistry } from '../../lib/address/formats.js';
 import { CONSTANTS } from '../../lib/helpers.js';
 import { error } from '../../lib/log/logger.js';
 import { loadModuleRoutes } from '../../lib/router/loadModuleRoutes.js';
@@ -9,6 +10,7 @@ import { lockHooks } from '../../lib/util/hookable.js';
 import { lockRegistry } from '../../lib/util/registry.js';
 import { validateConfiguration } from '../../lib/util/validateConfiguration.js';
 import { isBuildRequired } from '../../lib/webpack/isBuildRequired.js';
+import { lockCarrierRegistry } from '../../modules/oms/services/carrier/registry.js';
 import { getEnabledExtensions } from '../extension/index.js';
 import { loadBootstrapScript } from '../lib/bootstrap/bootstrap.js';
 import { buildEntry } from '../lib/buildEntry.js';
@@ -50,11 +52,13 @@ export default async function build() {
     }
     lockHooks();
     lockRegistry();
+    lockCarrierRegistry();
+    lockAddressRegistry();
     // Get the configuration (nodeconfig)
     validateConfiguration(config);
   } catch (e) {
     error(e);
-    process.exit(0);
+    process.exit(1);
   }
   process.env.ALLOW_CONFIG_MUTATIONS = false;
 
